@@ -1,0 +1,15 @@
+[2026-12-03 18:29:27] [INFO] Application started.
+[2026-12-03 18:29:27] [INFO] Restored previous session state from "Storage/data/autosave_state.txt".
+[2026-12-03 18:36:09] [INFO] Application started.
+[2026-12-03 18:36:09] [INFO] Restored previous session state from "Storage/data/autosave_state.txt".
+[2026-12-03 18:43:49] [INFO] Application started.
+[2026-12-03 18:43:49] [INFO] Restored previous session state from "Storage/data/autosave_state.txt".
+[2026-12-03 18:53:55] [INFO] Application started.
+[2026-12-03 18:53:55] [INFO] Restored previous session state from "Storage/data/autosave_state.txt".
+[2026-12-03 19:08:47] [INFO] Application started.
+[2026-12-03 19:08:47] [INFO] Restored previous session state from "Storage/data/autosave_state.txt".
+[2026-12-03 19:12:46] [WARN] Failed to create course: InvalidInputDataException: Course ID must be positive: provided 0
+[2026-12-03 19:19:26] [INFO] Application started.
+[2026-12-03 19:19:26] [INFO] Restored previous session state from "Storage/data/autosave_state.txt".
+[2026-12-03 19:26:42] [INFO] Application started.
+[2026-12-03 19:26:42] [INFO] Restored previous session state from "Storage/data/autosave_state.txt".

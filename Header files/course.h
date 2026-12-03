@@ -4,11 +4,12 @@
 #include <string>
 #include <string_view>
 #include <memory>
+#include <vector>
+#include <list>
 #include <cstddef>
 #include <iostream>
 #include <format>
 #include "courseActivity.h"
-#include "collection.h"
 #include "../Exceptions/exceptions.h"
 
 class Teacher;
@@ -20,8 +21,8 @@ public:
 private:
     int id{0};
     std::string title;
-    Collection<Teacher*> teachers;
-    Collection<std::unique_ptr<CourseActivity>> activities;
+    std::vector<Teacher*> teachers;
+    std::list<std::unique_ptr<CourseActivity>> activities;
 
 public:
     Course() = default;
@@ -33,8 +34,8 @@ public:
 
     int getId() const noexcept { return id; }
     const std::string& getTitle() const noexcept { return title; }
-    const Collection<Teacher*>& getTeachers() const noexcept { return teachers; }
-    const Collection<std::unique_ptr<CourseActivity>>& getActivities() const noexcept { return activities; }
+    const std::vector<Teacher*>& getTeachers() const noexcept { return teachers; }
+    const std::list<std::unique_ptr<CourseActivity>>& getActivities() const noexcept { return activities; }
 
     bool operator==(const Course& other) const noexcept {
         return id == other.id;
@@ -49,8 +50,12 @@ public:
     Course& operator-=(Teacher* teacher);
     Course& operator-=(int teacherId);
 
+    void detachTeacherIfAssigned(int teacherId) noexcept;
+    bool isTeacherAssignedToAnyActivity(int teacherId) const noexcept;
+
     void addActivity(std::unique_ptr<CourseActivity> activity);
-    CourseActivity* findActivity(ActivityType type) const;
+    std::size_t removeActivitiesByType(ActivityType type);
+    CourseActivity* findFirstActivity(ActivityType type) const;
 
     void printFullCourseInfo() const;
 };

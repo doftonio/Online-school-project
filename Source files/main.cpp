@@ -14,10 +14,10 @@ int main() {
         Logger::info("Application started.");
         if (std::filesystem::exists(FileStorageService::AUTOSAVE_FILE)) {
             FileStorageService::loadState(faculty, FileStorageService::AUTOSAVE_FILE);
-            Logger::info(std::format("Restored previous session state from \"{}\".",
+            Logger::info(std::format(R"(Restored previous session state from "{}".)",
                                      FileStorageService::AUTOSAVE_FILE));
-            std::cout << "Previous session state automatically restored from \""
-                      << FileStorageService::AUTOSAVE_FILE << "\".\n";
+            std::cout << std::format(R"(Previous session state automatically restored from "{}".)",
+                                     FileStorageService::AUTOSAVE_FILE) << "\n";
         } else {
             Logger::info("No previous autosave found. Starting with an empty state.");
         }
