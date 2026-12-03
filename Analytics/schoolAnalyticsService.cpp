@@ -7,15 +7,22 @@
 #include <unordered_map>
 
 std::string_view SchoolAnalyticsService::activityTypeToString(ActivityType type) noexcept {
+    using enum ActivityType;
     switch (type) {
-        case ActivityType::Lecture:
+        case Lecture:
             return "Lecture";
-        case ActivityType::Lab:
+        case Lab:
             return "Lab";
-        case ActivityType::Practice:
+        case Practice:
             return "Practice";
     }
     return "Unknown";
+}
+
+bool SchoolAnalyticsService::hasActivityOfType(const Course& course, ActivityType type) {
+    return std::ranges::any_of(course.getActivities(), [type](const std::unique_ptr<CourseActivity>& act) {
+        return act && act->getType() == type;
+    });
 }
 
 void SchoolAnalyticsService::accumulateCourseStats(
@@ -58,15 +65,14 @@ std::vector<TeacherWorkloadInfo> SchoolAnalyticsService::buildTeacherWorkloads(c
         if (const auto it = statsMap.find(teacher->getId()); it != statsMap.end()) {
             stats = it->second;
         }
-        workloads.push_back(TeacherWorkloadInfo{
+        workloads.emplace_back(
             teacher->getId(),
             teacher->getFullName(),
             teacher->getDepartment(),
             stats.coursesCount,
             stats.contactHours,
             stats.selfStudyHours,
-            teacher->calculateAnnualWorkload(stats.contactHours)
-        });
+            teacher->calculateAnnualWorkload(stats.contactHours));
     }
     return workloads;
 }
@@ -260,12 +266,7 @@ std::vector<CourseSummary> SchoolAnalyticsService::findCoursesByActivityType(
         if (!course) {
             continue;
         }
-        const bool hasType = std::ranges::any_of(
-            course->getActivities(),
-            [activityType](const std::unique_ptr<CourseActivity>& act) {
-                return act && act->getType() == activityType;
-            });
-        if (hasType) {
+        if (hasActivityOfType(*course, activityType)) {
             matches.push_back(summarizeCourse(*course));
         }
     }
@@ -289,12 +290,7 @@ std::vector<CourseSummary> SchoolAnalyticsService::findCoursesWithActivityAndMin
         if (!course) {
             continue;
         }
-        const bool hasType = std::ranges::any_of(
-            course->getActivities(),
-            [activityType](const std::unique_ptr<CourseActivity>& act) {
-                return act && act->getType() == activityType;
-            });
-        if (!hasType) {
+        if (!hasActivityOfType(*course, activityType)) {
             continue;
         }
         if (const auto summary = summarizeCourse(*course); summary.totalContactHours >= minTotalContactHours) {
@@ -352,9 +348,9 @@ std::size_t SchoolAnalyticsService::countCoursesWithMinTeachers(
         }));
 }
 
-std::map<std::string, std::vector<const Teacher*>> SchoolAnalyticsService::groupTeachersByDepartment(
+std::map<std::string, std::vector<const Teacher*>, std::less<>> SchoolAnalyticsService::groupTeachersByDepartment(
     const Faculty& faculty) {
-    std::map<std::string, std::vector<const Teacher*>> grouped;
+    std::map<std::string, std::vector<const Teacher*>, std::less<>> grouped;
     std::ranges::for_each(faculty.getTeachers(), [&grouped](const std::unique_ptr<Teacher>& t) {
         if (t) {
             grouped[t->getDepartment()].push_back(t.get());
@@ -364,10 +360,11 @@ std::map<std::string, std::vector<const Teacher*>> SchoolAnalyticsService::group
 }
 
 std::map<ActivityType, int> SchoolAnalyticsService::classifyContactHoursByActivityType(const Faculty& faculty) {
+    using enum ActivityType;
     std::map<ActivityType, int> classification{
-        {ActivityType::Lecture, 0},
-        {ActivityType::Lab, 0},
-        {ActivityType::Practice, 0}
+        {Lecture, 0},
+        {Lab, 0},
+        {Practice, 0}
     };
     std::ranges::for_each(faculty.getCourses(), [&classification](const std::unique_ptr<Course>& course) {
         if (!course) {
@@ -382,8 +379,8 @@ std::map<ActivityType, int> SchoolAnalyticsService::classifyContactHoursByActivi
     return classification;
 }
 
-std::set<std::string> SchoolAnalyticsService::getUniqueDepartments(const Faculty& faculty) {
-    std::set<std::string> departments;
+std::set<std::string, std::less<>> SchoolAnalyticsService::getUniqueDepartments(const Faculty& faculty) {
+    std::set<std::string, std::less<>> departments;
     std::ranges::for_each(faculty.getTeachers(), [&departments](const std::unique_ptr<Teacher>& t) {
         if (t) {
             departments.insert(t->getDepartment());

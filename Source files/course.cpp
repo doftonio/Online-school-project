@@ -53,10 +53,10 @@ Course& Course::operator-=(int teacherId) {
     if (teacherId <= 0) {
         throw InvalidInputDataException(std::format("Teacher ID must be positive: provided {}", teacherId));
     }
-    const auto erasedCount = std::erase_if(teachers, [teacherId](const Teacher* t) {
-        return t && t->getId() == teacherId;
-    });
-    if (erasedCount == 0) {
+    if (const auto erasedCount = std::erase_if(teachers, [teacherId](const Teacher* t) {
+            return t && t->getId() == teacherId;
+        });
+        erasedCount == 0) {
         throw EntityNotFoundException(std::format(
             R"(Teacher with ID {} is not assigned to course "{}".)",
             teacherId, title));

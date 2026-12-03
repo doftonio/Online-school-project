@@ -2,6 +2,7 @@
 #define SCHOOL_ANALYTICS_SERVICE_H
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -41,6 +42,14 @@ struct FacultyStatistics {
     double averageContactHoursPerTeacher{0.0};
 };
 
+// Container choices (see also Faculty / Course):
+//  - std::vector   : results of search/sort/statistics (built once, sorted in place, read
+//                    sequentially; contiguous memory and random access are what sort needs);
+//  - std::map      : grouping teachers by department and classifying hours by activity type
+//                    (keys are unique and the report must list groups in sorted order);
+//  - std::set      : unique department names (automatic de-duplication + sorted output);
+//  - std::unordered_map : per-teacher accumulators keyed by ID (O(1) average accumulation
+//                    inside a single pass; no ordering is needed for intermediate data).
 class SchoolAnalyticsService {
 public:
     static std::string_view activityTypeToString(ActivityType type) noexcept;
@@ -79,9 +88,9 @@ public:
     static std::size_t countTeachersWithMinContactHours(const Faculty& faculty, int minContactHours);
     static std::size_t countCoursesWithMinTeachers(const Faculty& faculty, std::size_t minTeachers);
 
-    static std::map<std::string, std::vector<const Teacher*>> groupTeachersByDepartment(const Faculty& faculty);
+    static std::map<std::string, std::vector<const Teacher*>, std::less<>> groupTeachersByDepartment(const Faculty& faculty);
     static std::map<ActivityType, int> classifyContactHoursByActivityType(const Faculty& faculty);
-    static std::set<std::string> getUniqueDepartments(const Faculty& faculty);
+    static std::set<std::string, std::less<>> getUniqueDepartments(const Faculty& faculty);
 
     static FacultyStatistics calculateFacultyStatistics(const Faculty& faculty);
 
@@ -92,6 +101,7 @@ private:
         int selfStudyHours{0};
     };
 
+    static bool hasActivityOfType(const Course& course, ActivityType type);
     static std::unordered_map<int, TeacherStats> buildTeacherStatsMap(const Faculty& faculty);
     static void accumulateCourseStats(const Course& course, std::unordered_map<int, TeacherStats>& statsMap);
     static CourseSummary summarizeCourse(const Course& course);

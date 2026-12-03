@@ -7,6 +7,7 @@
 #include <vector>
 #include <list>
 #include <cstddef>
+#include <span>
 #include <iostream>
 #include <format>
 #include "courseActivity.h"
@@ -21,7 +22,12 @@ public:
 private:
     int id{0};
     std::string title;
+    // vector: at most MAX_TEACHERS_PER_COURSE (5) non-owning links; the order of assignment
+    // is kept and contiguous storage is the cheapest option for such a tiny sequence.
     std::vector<Teacher*> teachers;
+    // list: activities are only traversed sequentially and are removed in bulk by type from
+    // arbitrary positions (erase_if); nodes are never moved or reallocated, so removal
+    // does not invalidate or shift the remaining owned activities.
     std::list<std::unique_ptr<CourseActivity>> activities;
 
 public:
@@ -34,7 +40,7 @@ public:
 
     int getId() const noexcept { return id; }
     const std::string& getTitle() const noexcept { return title; }
-    const std::vector<Teacher*>& getTeachers() const noexcept { return teachers; }
+    std::span<const Teacher* const> getTeachers() const noexcept { return teachers; }
     const std::list<std::unique_ptr<CourseActivity>>& getActivities() const noexcept { return activities; }
 
     bool operator==(const Course& other) const noexcept {

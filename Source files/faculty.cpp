@@ -19,7 +19,7 @@ Teacher* Faculty::createTeacher(int id, std::string_view first, std::string_view
     }
     auto teacher = std::make_unique<Teacher>(id, first, last, middle, dept);
     Teacher* raw = teacher.get();
-    allTeachers.push_back(std::move(teacher));
+    allTeachers.emplace(id, std::move(teacher));
     return raw;
 }
 
@@ -32,7 +32,7 @@ Course* Faculty::createCourse(int id, std::string_view title) {
     }
     auto course = std::make_unique<Course>(id, title);
     Course* raw = course.get();
-    allCourses.push_back(std::move(course));
+    allCourses.emplace(id, std::move(course));
     return raw;
 }
 
@@ -44,33 +44,28 @@ void Faculty::removeTeacher(int teacherId) {
         throw EntityNotFoundException(std::format(R"(Teacher with ID {} was not found in faculty "{}".)", teacherId, name));
     }
 
-    const bool leadsActivities = std::ranges::any_of(allCourses, [teacherId](const std::unique_ptr<Course>& c) {
-        return c && c->isTeacherAssignedToAnyActivity(teacherId);
-    });
-    if (leadsActivities) {
+    if (const bool leadsActivities = std::ranges::any_of(std::views::values(allCourses), [teacherId](const std::unique_ptr<Course>& c) {
+            return c && c->isTeacherAssignedToAnyActivity(teacherId);
+        });
+        leadsActivities) {
         throw InvalidInputDataException(std::format(
             "Cannot remove teacher [ID: {}] while they are assigned to active course activities.", teacherId));
     }
 
-    for (auto& c : allCourses) {
+    for (const auto& c : std::views::values(allCourses)) {
         if (c) {
             c->detachTeacherIfAssigned(teacherId);
         }
     }
 
-    std::erase_if(allTeachers, [teacherId](const std::unique_ptr<Teacher>& t) {
-        return t && t->getId() == teacherId;
-    });
+    allTeachers.erase(teacherId);
 }
 
 void Faculty::removeCourse(int courseId) {
     if (courseId <= 0) {
         throw InvalidInputDataException(std::format("Course ID must be positive: provided {}", courseId));
     }
-    const auto erasedCount = std::erase_if(allCourses, [courseId](const std::unique_ptr<Course>& c) {
-        return c && c->getId() == courseId;
-    });
-    if (erasedCount == 0) {
+    if (allCourses.erase(courseId) == 0) {
         throw EntityNotFoundException(std::format(R"(Course with ID {} was not found in faculty "{}".)", courseId, name));
     }
 }
@@ -79,20 +74,16 @@ Teacher* Faculty::findTeacher(int teacherId) const {
     if (teacherId <= 0) {
         return nullptr;
     }
-    const auto it = std::ranges::find_if(allTeachers, [teacherId](const std::unique_ptr<Teacher>& t) {
-        return t && t->getId() == teacherId;
-    });
-    return it != allTeachers.end() ? it->get() : nullptr;
+    const auto it = allTeachers.find(teacherId);
+    return it != allTeachers.end() ? it->second.get() : nullptr;
 }
 
 Course* Faculty::findCourse(int courseId) const {
     if (courseId <= 0) {
         return nullptr;
     }
-    const auto it = std::ranges::find_if(allCourses, [courseId](const std::unique_ptr<Course>& c) {
-        return c && c->getId() == courseId;
-    });
-    return it != allCourses.end() ? it->get() : nullptr;
+    const auto it = allCourses.find(courseId);
+    return it != allCourses.end() ? it->second.get() : nullptr;
 }
 
 Teacher* Faculty::getTeacher(int teacherId) const {

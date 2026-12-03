@@ -123,19 +123,21 @@ void executeMenuAction(std::string_view context, Action&& action, bool resetStre
 }
 
 ActivityType parseActivityTypeChoice(int typeChoice) {
-    if (typeChoice == 1) return ActivityType::Lecture;
-    if (typeChoice == 2) return ActivityType::Lab;
-    if (typeChoice == 3) return ActivityType::Practice;
+    using enum ActivityType;
+    if (typeChoice == 1) return Lecture;
+    if (typeChoice == 2) return Lab;
+    if (typeChoice == 3) return Practice;
     throw InvalidInputDataException("Invalid activity type choice.");
 }
 
 std::unique_ptr<CourseActivity> createActivityFromInput(ActivityType type, int lessons, Teacher* teacher) {
-    if (type == ActivityType::Lecture) {
+    using enum ActivityType;
+    if (type == Lecture) {
         const int topics = readInt("Enter topics count: ");
         const int hours = readInt("Enter lecture hours: ");
         return std::make_unique<LectureActivity>(lessons, teacher, topics, hours);
     }
-    if (type == ActivityType::Lab) {
+    if (type == Lab) {
         const int labs = readInt("Enter total labs count: ");
         const int minScore = readInt("Enter minimum passing score: ");
         return std::make_unique<LabActivity>(lessons, teacher, labs, minScore);
@@ -172,6 +174,60 @@ void printCourseSummaries(const std::vector<CourseSummary>& items) {
     }
 }
 
+std::string readRequiredLine(std::string_view prompt, std::string_view emptyMessage) {
+    std::string value = readLine(prompt);
+    if (value.empty()) {
+        throw InvalidInputDataException(std::string(emptyMessage));
+    }
+    return value;
+}
+
+int readNonNegativeInt(std::string_view prompt, std::string_view negativeMessage) {
+    const int value = readInt(prompt);
+    if (value < 0) {
+        throw InvalidInputDataException(std::string(negativeMessage));
+    }
+    return value;
+}
+
+ActivityType readActivityTypeFromMenu() {
+    std::cout << "1. Lecture\n2. Lab\n3. Practice\n";
+    return parseActivityTypeChoice(readInt("Select activity type: "));
+}
+
+void runTeacherSearch(const Faculty& faculty, int mode) {
+    if (mode == 1) {
+        const std::string dept = readRequiredLine("Enter department name: ", "Department cannot be empty.");
+        printTeacherWorkloads(SchoolAnalyticsService::findTeachersByDepartment(faculty, dept));
+    } else if (mode == 2) {
+        const int minHours = readNonNegativeInt("Enter minimum contact hours: ", "Minimum hours cannot be negative.");
+        printTeacherWorkloads(SchoolAnalyticsService::findTeachersByMinContactHours(faculty, minHours));
+    } else if (mode == 3) {
+        const std::string dept = readRequiredLine("Enter department name: ", "Department cannot be empty.");
+        const int minHours = readNonNegativeInt("Enter minimum contact hours: ", "Minimum hours cannot be negative.");
+        printTeacherWorkloads(
+            SchoolAnalyticsService::findTeachersByDepartmentAndMinContactHours(faculty, dept, minHours));
+    }
+}
+
+void runCourseSearch(const Faculty& faculty, int mode) {
+    if (mode == 1) {
+        const std::string keyword = readRequiredLine("Enter title keyword: ", "Keyword cannot be empty.");
+        printCourseSummaries(SchoolAnalyticsService::findCoursesByTitleKeyword(faculty, keyword));
+    } else if (mode == 2) {
+        const ActivityType actType = readActivityTypeFromMenu();
+        printCourseSummaries(SchoolAnalyticsService::findCoursesByActivityType(faculty, actType));
+    } else if (mode == 3) {
+        const int minHours = readNonNegativeInt("Enter minimum total contact hours: ", "Minimum hours cannot be negative.");
+        printCourseSummaries(SchoolAnalyticsService::findCoursesByMinTotalHours(faculty, minHours));
+    } else if (mode == 4) {
+        const ActivityType actType = readActivityTypeFromMenu();
+        const int minHours = readNonNegativeInt("Enter minimum total contact hours: ", "Minimum hours cannot be negative.");
+        printCourseSummaries(
+            SchoolAnalyticsService::findCoursesWithActivityAndMinTotalHours(faculty, actType, minHours));
+    }
+}
+
 void handleSearchTeachers(const Faculty& faculty) {
     std::cout << "\n--- Search Teachers ---\n";
     executeMenuAction("Teacher search failed", [&faculty]() {
@@ -180,30 +236,7 @@ void handleSearchTeachers(const Faculty& faculty) {
             "By minimum contact hours (single criterion)",
             "By department and minimum contact hours (combined)"
         }, "Cancel");
-        if (mode == 1) {
-            const std::string dept = readLine("Enter department name: ");
-            if (dept.empty()) {
-                throw InvalidInputDataException("Department cannot be empty.");
-            }
-            printTeacherWorkloads(SchoolAnalyticsService::findTeachersByDepartment(faculty, dept));
-        } else if (mode == 2) {
-            const int minHours = readInt("Enter minimum contact hours: ");
-            if (minHours < 0) {
-                throw InvalidInputDataException("Minimum hours cannot be negative.");
-            }
-            printTeacherWorkloads(SchoolAnalyticsService::findTeachersByMinContactHours(faculty, minHours));
-        } else if (mode == 3) {
-            const std::string dept = readLine("Enter department name: ");
-            if (dept.empty()) {
-                throw InvalidInputDataException("Department cannot be empty.");
-            }
-            const int minHours = readInt("Enter minimum contact hours: ");
-            if (minHours < 0) {
-                throw InvalidInputDataException("Minimum hours cannot be negative.");
-            }
-            printTeacherWorkloads(
-                SchoolAnalyticsService::findTeachersByDepartmentAndMinContactHours(faculty, dept, minHours));
-        }
+        runTeacherSearch(faculty, mode);
     });
 }
 
@@ -263,32 +296,7 @@ void handleSearchCourses(const Faculty& faculty) {
             "By minimum total contact hours (single criterion)",
             "By activity type and minimum total contact hours (combined)"
         }, "Cancel");
-        if (mode == 1) {
-            const std::string keyword = readLine("Enter title keyword: ");
-            if (keyword.empty()) {
-                throw InvalidInputDataException("Keyword cannot be empty.");
-            }
-            printCourseSummaries(SchoolAnalyticsService::findCoursesByTitleKeyword(faculty, keyword));
-        } else if (mode == 2) {
-            std::cout << "1. Lecture\n2. Lab\n3. Practice\n";
-            const ActivityType actType = parseActivityTypeChoice(readInt("Select activity type: "));
-            printCourseSummaries(SchoolAnalyticsService::findCoursesByActivityType(faculty, actType));
-        } else if (mode == 3) {
-            const int minHours = readInt("Enter minimum total contact hours: ");
-            if (minHours < 0) {
-                throw InvalidInputDataException("Minimum hours cannot be negative.");
-            }
-            printCourseSummaries(SchoolAnalyticsService::findCoursesByMinTotalHours(faculty, minHours));
-        } else if (mode == 4) {
-            std::cout << "1. Lecture\n2. Lab\n3. Practice\n";
-            const ActivityType actType = parseActivityTypeChoice(readInt("Select activity type: "));
-            const int minHours = readInt("Enter minimum total contact hours: ");
-            if (minHours < 0) {
-                throw InvalidInputDataException("Minimum hours cannot be negative.");
-            }
-            printCourseSummaries(
-                SchoolAnalyticsService::findCoursesWithActivityAndMinTotalHours(faculty, actType, minHours));
-        }
+        runCourseSearch(faculty, mode);
     });
 }
 
