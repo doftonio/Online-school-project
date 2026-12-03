@@ -1,4 +1,5 @@
 #include "../Header files/faculty.h"
+#include "../Header files/fieldRules.h"
 #include <algorithm>
 #include <format>
 
@@ -6,6 +7,7 @@ Faculty::Faculty(std::string_view facultyName) : name(facultyName) {
     if (facultyName.empty()) {
         throw InvalidInputDataException("Faculty name cannot be empty.");
     }
+    requireStorableText(facultyName, "Faculty name");
 }
 
 Teacher* Faculty::createTeacher(int id, std::string_view first, std::string_view last, std::string_view middle, std::string_view dept) {

@@ -23,12 +23,22 @@ public:
     static std::string exportReport(const Faculty& faculty, std::string_view filePath = DEFAULT_REPORT_FILE);
 
 private:
+    struct LoadProgress {
+        bool hasFacultyHeader{false};
+        bool hasEndMarker{false};
+        std::size_t recordsRead{0};
+    };
+
     static void validateFilePath(std::string_view filePath);
     static void validateField(std::string_view value, std::string_view fieldName);
     static std::vector<std::string> splitRecord(std::string_view line, char delimiter = '|');
     static int parseIntField(std::string_view token, std::size_t lineNumber, std::string_view fieldName);
 
-    static void applyRecord(Faculty& targetFaculty, bool& hasFacultyHeader, const std::vector<std::string>& tokens, std::size_t lineNumber);
+    static std::string buildStateSnapshot(const Faculty& faculty);
+    static void commitTempFile(const std::string& tempPath, const std::string& finalPath);
+
+    static void applyRecord(Faculty& targetFaculty, LoadProgress& progress, const std::vector<std::string>& tokens, std::size_t lineNumber);
+    static void parseEndRecord(const LoadProgress& progress, const std::vector<std::string>& tokens, std::size_t lineNumber);
     static void parseTeacherRecord(Faculty& targetFaculty, const std::vector<std::string>& tokens, std::size_t lineNumber);
     static void parseCourseRecord(Faculty& targetFaculty, const std::vector<std::string>& tokens, std::size_t lineNumber);
     static void parseCourseTeacherRecord(const Faculty& targetFaculty, const std::vector<std::string>& tokens, std::size_t lineNumber);

@@ -1,5 +1,6 @@
 #include "../Header files/course.h"
 #include "../Header files/teacher.h"
+#include "../Header files/fieldRules.h"
 #include <algorithm>
 #include <iostream>
 #include <format>
@@ -12,6 +13,7 @@ Course::Course(int courseId, std::string_view courseTitle)
     if (courseTitle.empty()) {
         throw InvalidInputDataException("Course title cannot be empty.");
     }
+    requireStorableText(courseTitle, "Course title");
 }
 
 Course& Course::operator+=(Teacher* teacher) {

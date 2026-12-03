@@ -26,6 +26,24 @@ void clearStreamState() {
     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
 }
 
+// A failure to write the event log must never break the operation that is being logged
+// (or crash the program from inside a catch handler), so log errors are only reported.
+void reportLogFailure(const AppException& ex) {
+    std::cerr << "[Log Warning] " << ex.what() << "\n";
+}
+
+void logInfo(std::string_view message) {
+    try { Logger::info(message); } catch (const AppException& ex) { reportLogFailure(ex); }
+}
+
+void logWarn(std::string_view message) {
+    try { Logger::warn(message); } catch (const AppException& ex) { reportLogFailure(ex); }
+}
+
+void logError(std::string_view message) {
+    try { Logger::error(message); } catch (const AppException& ex) { reportLogFailure(ex); }
+}
+
 int readInt(std::string_view prompt) {
     std::cout << prompt;
     int val = 0;
@@ -66,9 +84,9 @@ int promptMenuChoice(std::initializer_list<std::string_view> options, std::strin
 void triggerAutoSave(const Faculty& faculty, std::string_view actionDescription) {
     try {
         const std::string savedPath = FileStorageService::saveState(faculty, FileStorageService::AUTOSAVE_FILE);
-        Logger::info(std::format(R"({} | Auto-saved state to "{}".)", actionDescription, savedPath));
+        logInfo(std::format(R"({} | Auto-saved state to "{}".)", actionDescription, savedPath));
     } catch (const AppException& ex) {
-        Logger::error(std::format("Auto-save failed after {}: {}", actionDescription, ex.what()));
+        logError(std::format("Auto-save failed after {}: {}", actionDescription, ex.what()));
         std::cout << "[Auto-Save Warning] " << ex.what() << "\n";
     }
 }
@@ -79,27 +97,27 @@ void executeMenuAction(std::string_view context, Action&& action, bool resetStre
         std::forward<Action>(action)();
     } catch (const DuplicateEntityException& ex) {
         if (resetStreamOnFail && std::cin.fail()) clearStreamState();
-        Logger::warn(std::format("{}: {}", context, ex.what()));
+        logWarn(std::format("{}: {}", context, ex.what()));
         std::cout << "[Duplicate Error] " << ex.what() << "\n";
     } catch (const EntityNotFoundException& ex) {
         if (resetStreamOnFail && std::cin.fail()) clearStreamState();
-        Logger::warn(std::format("{}: {}", context, ex.what()));
+        logWarn(std::format("{}: {}", context, ex.what()));
         std::cout << "[Not Found Error] " << ex.what() << "\n";
     } catch (const CapacityExceededException& ex) {
         if (resetStreamOnFail && std::cin.fail()) clearStreamState();
-        Logger::warn(std::format("{}: {}", context, ex.what()));
+        logWarn(std::format("{}: {}", context, ex.what()));
         std::cout << "[Capacity Limit Error] " << ex.what() << "\n";
     } catch (const InvalidInputDataException& ex) {
         if (resetStreamOnFail && std::cin.fail()) clearStreamState();
-        Logger::warn(std::format("{}: {}", context, ex.what()));
+        logWarn(std::format("{}: {}", context, ex.what()));
         std::cout << "[Validation Error] " << ex.what() << "\n";
     } catch (const FileStorageException& ex) {
         if (resetStreamOnFail && std::cin.fail()) clearStreamState();
-        Logger::error(std::format("{}: {}", context, ex.what()));
+        logError(std::format("{}: {}", context, ex.what()));
         std::cout << "[Storage Error] " << ex.what() << "\n";
     } catch (const AppException& ex) {
         if (resetStreamOnFail && std::cin.fail()) clearStreamState();
-        Logger::error(std::format("{}: {}", context, ex.what()));
+        logError(std::format("{}: {}", context, ex.what()));
         std::cout << "[System Error] " << ex.what() << "\n";
     }
 }
@@ -477,7 +495,7 @@ void handleManualSave(const Faculty& faculty) {
     executeMenuAction("Manual save failed", [&faculty]() {
         const std::string inputPath = readLineWithDefault("Enter save file name or path", FileStorageService::DEFAULT_MANUAL_FILE);
         const std::string savedPath = FileStorageService::saveState(faculty, inputPath);
-        Logger::info(std::format(R"(Manual save completed to "{}".)", savedPath));
+        logInfo(std::format(R"(Manual save completed to "{}".)", savedPath));
         std::cout << std::format(R"(Saved to "{}".)", savedPath) << "\n";
     });
 }
@@ -487,7 +505,7 @@ void handleManualLoad(Faculty& faculty) {
     executeMenuAction("Manual load failed", [&faculty]() {
         const std::string inputPath = readLineWithDefault("Enter save file name or path", FileStorageService::DEFAULT_MANUAL_FILE);
         const std::string loadedPath = FileStorageService::loadState(faculty, inputPath);
-        Logger::info(std::format(R"(Manual load completed from "{}".)", loadedPath));
+        logInfo(std::format(R"(Manual load completed from "{}".)", loadedPath));
         std::cout << std::format(R"(Loaded from "{}".)", loadedPath) << "\n";
         triggerAutoSave(faculty, std::format(R"(Synchronized autosave after loading "{}")", loadedPath));
     });
@@ -498,7 +516,7 @@ void handleExportReport(const Faculty& faculty) {
     executeMenuAction("Report export failed", [&faculty]() {
         const std::string inputPath = readLineWithDefault("Enter report file name or path", FileStorageService::DEFAULT_REPORT_FILE);
         const std::string reportPath = FileStorageService::exportReport(faculty, inputPath);
-        Logger::info(std::format(R"(Text report exported to "{}".)", reportPath));
+        logInfo(std::format(R"(Text report exported to "{}".)", reportPath));
         std::cout << std::format(R"(Report exported to "{}".)", reportPath) << "\n";
     });
 }

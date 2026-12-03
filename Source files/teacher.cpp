@@ -1,4 +1,5 @@
 #include "../Header files/teacher.h"
+#include "../Header files/fieldRules.h"
 #include <iostream>
 #include <format>
 
@@ -13,6 +14,10 @@ Teacher::Teacher(int teacherId, std::string_view first, std::string_view last, s
     if (dept.empty()) {
         throw InvalidInputDataException("Teacher department cannot be empty.");
     }
+    requireStorableText(first, "Teacher first name");
+    requireStorableText(last, "Teacher last name");
+    requireStorableText(middle, "Teacher middle name");
+    requireStorableText(dept, "Teacher department");
 }
 
 int Teacher::calculateAnnualWorkload(int assignedContactHours, double prepMultiplier) const {

@@ -11,7 +11,30 @@
 #include <charconv>
 #include <format>
 #include <memory>
+#include <sstream>
+#include <system_error>
 #include <utility>
+
+namespace {
+
+// Removes a temporary file unless it was successfully committed (renamed over the target).
+class TempFileGuard {
+    std::string path;
+    bool committed{false};
+public:
+    explicit TempFileGuard(std::string tempPath) : path(std::move(tempPath)) {}
+    TempFileGuard(const TempFileGuard&) = delete;
+    TempFileGuard& operator=(const TempFileGuard&) = delete;
+    ~TempFileGuard() {
+        if (!committed) {
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+        }
+    }
+    void markCommitted() noexcept { committed = true; }
+};
+
+}
 
 void FileStorageService::validateFilePath(std::string_view filePath) {
     if (filePath.empty()) {
@@ -143,23 +166,46 @@ void FileStorageService::parseActivityRecord(const Faculty& targetFaculty, const
     }
 }
 
-void FileStorageService::applyRecord(Faculty& targetFaculty, bool& hasFacultyHeader, const std::vector<std::string>& tokens, std::size_t lineNumber) {
+void FileStorageService::parseEndRecord(const LoadProgress& progress, const std::vector<std::string>& tokens, std::size_t lineNumber) {
+    if (tokens.size() != 2) {
+        throw FileStorageException(std::format("Line {}: malformed END record.", lineNumber));
+    }
+    const int declared = parseIntField(tokens[1], lineNumber, "recordCount");
+    if (declared < 0 || static_cast<std::size_t>(declared) != progress.recordsRead) {
+        throw FileStorageException(std::format(
+            "Line {}: record count mismatch (END declares {}, file contains {}). The file is truncated or damaged.",
+            lineNumber, declared, progress.recordsRead));
+    }
+}
+
+void FileStorageService::applyRecord(Faculty& targetFaculty, LoadProgress& progress, const std::vector<std::string>& tokens, std::size_t lineNumber) {
     const std::string_view recordType = tokens[0];
+
+    if (progress.hasEndMarker) {
+        throw FileStorageException(std::format("Line {}: unexpected data after END record.", lineNumber));
+    }
 
     if (recordType == "FACULTY") {
         if (tokens.size() != 2) {
             throw FileStorageException(std::format("Line {}: malformed FACULTY record.", lineNumber));
         }
-        if (hasFacultyHeader) {
+        if (progress.hasFacultyHeader) {
             throw FileStorageException(std::format("Line {}: duplicate FACULTY header record.", lineNumber));
         }
         targetFaculty = Faculty(tokens[1]);
-        hasFacultyHeader = true;
+        progress.hasFacultyHeader = true;
+        ++progress.recordsRead;
         return;
     }
 
-    if (!hasFacultyHeader) {
+    if (!progress.hasFacultyHeader) {
         throw FileStorageException(std::format(R"(Line {}: "{}" record precedes FACULTY header.)", lineNumber, recordType));
+    }
+
+    if (recordType == "END") {
+        parseEndRecord(progress, tokens, lineNumber);
+        progress.hasEndMarker = true;
+        return;
     }
 
     if (recordType == "TEACHER") {
@@ -173,20 +219,19 @@ void FileStorageService::applyRecord(Faculty& targetFaculty, bool& hasFacultyHea
     } else {
         throw FileStorageException(std::format(R"(Line {}: unknown record tag "{}".)", lineNumber, recordType));
     }
+    ++progress.recordsRead;
 }
 
-std::string FileStorageService::saveState(const Faculty& faculty, std::string_view filePath) {
-    validateFilePath(filePath);
-    const std::string resolvedPath = resolveStoragePath(filePath);
-    ensureDirectoryForFile(resolvedPath);
+std::string FileStorageService::buildStateSnapshot(const Faculty& faculty) {
+    // The whole snapshot is built and validated in memory first, so a validation
+    // failure can never leave a half-written file on disk.
     validateField(faculty.getName(), "Faculty::name");
 
-    std::ofstream outFile{resolvedPath, std::ios::out | std::ios::trunc};
-    if (!outFile.is_open()) {
-        throw FileStorageException(std::format(R"(Cannot open file "{}" for writing.)", resolvedPath));
-    }
+    std::ostringstream out;
+    std::size_t records = 0;
 
-    outFile << std::format("FACULTY|{}\n", faculty.getName());
+    out << std::format("FACULTY|{}\n", faculty.getName());
+    ++records;
 
     for (const auto& t : faculty.getTeachers()) {
         if (!t) continue;
@@ -194,26 +239,25 @@ std::string FileStorageService::saveState(const Faculty& faculty, std::string_vi
         validateField(t->getLastName(), "Teacher::lastName");
         validateField(t->getMiddleName(), "Teacher::middleName");
         validateField(t->getDepartment(), "Teacher::department");
-
-        outFile << std::format("TEACHER|{}|{}|{}|{}|{}\n",
-                               t->getId(),
-                               t->getFirstName(),
-                               t->getLastName(),
-                               t->getMiddleName(),
-                               t->getDepartment());
+        out << std::format("TEACHER|{}|{}|{}|{}|{}\n",
+                           t->getId(), t->getFirstName(), t->getLastName(),
+                           t->getMiddleName(), t->getDepartment());
+        ++records;
     }
 
     for (const auto& c : faculty.getCourses()) {
         if (!c) continue;
         validateField(c->getTitle(), "Course::title");
-        outFile << std::format("COURSE|{}|{}\n", c->getId(), c->getTitle());
+        out << std::format("COURSE|{}|{}\n", c->getId(), c->getTitle());
+        ++records;
     }
 
     for (const auto& c : faculty.getCourses()) {
         if (!c) continue;
         for (const auto* t : c->getTeachers()) {
             if (!t) continue;
-            outFile << std::format("COURSE_TEACHER|{}|{}\n", c->getId(), t->getId());
+            out << std::format("COURSE_TEACHER|{}|{}\n", c->getId(), t->getId());
+            ++records;
         }
     }
 
@@ -221,14 +265,50 @@ std::string FileStorageService::saveState(const Faculty& faculty, std::string_vi
         if (!c) continue;
         for (const auto& act : c->getActivities()) {
             if (!act) continue;
-            outFile << act->serializeRecord(c->getId()) << "\n";
+            out << act->serializeRecord(c->getId()) << "\n";
+            ++records;
         }
     }
 
-    outFile.flush();
-    if (outFile.fail() || outFile.bad()) {
-        throw FileStorageException(std::format(R"(Write error occurred while saving state to "{}".)", resolvedPath));
+    out << std::format("END|{}\n", records);
+    return out.str();
+}
+
+void FileStorageService::commitTempFile(const std::string& tempPath, const std::string& finalPath) {
+    std::error_code ec;
+    std::filesystem::rename(tempPath, finalPath, ec);
+    if (ec) {
+        throw FileStorageException(std::format(
+            R"(Cannot replace file "{}" with the newly written data: {}.)", finalPath, ec.message()));
     }
+}
+
+std::string FileStorageService::saveState(const Faculty& faculty, std::string_view filePath) {
+    validateFilePath(filePath);
+    const std::string resolvedPath = resolveStoragePath(filePath);
+    ensureDirectoryForFile(resolvedPath);
+
+    const std::string snapshot = buildStateSnapshot(faculty);
+
+    const std::string tempPath = resolvedPath + ".tmp";
+    TempFileGuard guard(tempPath);
+    {
+        std::ofstream outFile{tempPath, std::ios::out | std::ios::trunc | std::ios::binary};
+        if (!outFile.is_open()) {
+            throw FileStorageException(std::format(R"(Cannot open file "{}" for writing.)", tempPath));
+        }
+        outFile.write(snapshot.data(), static_cast<std::streamsize>(snapshot.size()));
+        outFile.flush();
+        if (outFile.fail() || outFile.bad()) {
+            throw FileStorageException(std::format(R"(Write error occurred while saving state to "{}".)", resolvedPath));
+        }
+        outFile.close();
+        if (outFile.fail()) {
+            throw FileStorageException(std::format(R"(Failed to finalize file "{}" after writing.)", tempPath));
+        }
+    }
+    commitTempFile(tempPath, resolvedPath);
+    guard.markCommitted();
 
     return resolvedPath;
 }
@@ -242,8 +322,10 @@ std::string FileStorageService::loadState(Faculty& faculty, std::string_view fil
         throw FileStorageException(std::format(R"(Cannot open file "{}" for reading.)", resolvedPath));
     }
 
+    // Everything is restored into a temporary object; the live state is replaced
+    // only if the whole file was read and validated successfully.
     Faculty tempFaculty("Temporary");
-    bool hasFacultyHeader = false;
+    LoadProgress progress;
     std::string line;
     std::size_t lineNumber = 0;
 
@@ -256,15 +338,27 @@ std::string FileStorageService::loadState(Faculty& faculty, std::string_view fil
             continue;
         }
         const auto tokens = splitRecord(line, '|');
-        applyRecord(tempFaculty, hasFacultyHeader, tokens, lineNumber);
+        try {
+            applyRecord(tempFaculty, progress, tokens, lineNumber);
+        } catch (const FileStorageException&) {
+            throw;
+        } catch (const AppException& ex) {
+            // Domain violations (duplicate ID, missing linked object, capacity limit,
+            // invalid values) are reported together with the offending line number.
+            throw FileStorageException(std::format("Line {}: {}", lineNumber, ex.what()));
+        }
     }
 
-    if (inFile.bad()) {
+    if (inFile.bad() || (inFile.fail() && !inFile.eof())) {
         throw FileStorageException(std::format(R"(I/O error occurred while reading file "{}".)", resolvedPath));
     }
 
-    if (!hasFacultyHeader) {
+    if (!progress.hasFacultyHeader) {
         throw FileStorageException(std::format(R"(File "{}" is empty or missing FACULTY header.)", resolvedPath));
+    }
+    if (!progress.hasEndMarker) {
+        throw FileStorageException(std::format(
+            R"(File "{}" has no END record: it is truncated or was not produced by this program.)", resolvedPath));
     }
 
     faculty = std::move(tempFaculty);
@@ -351,9 +445,12 @@ std::string FileStorageService::exportReport(const Faculty& faculty, std::string
     const std::string resolvedPath = resolveStoragePath(filePath);
     ensureDirectoryForFile(resolvedPath);
 
-    std::fstream reportFile{resolvedPath, std::ios::out | std::ios::trunc};
+    const std::string tempPath = resolvedPath + ".tmp";
+    TempFileGuard guard(tempPath);
+
+    std::fstream reportFile{tempPath, std::ios::out | std::ios::trunc | std::ios::binary};
     if (!reportFile.is_open()) {
-        throw FileStorageException(std::format(R"(Cannot open report file "{}" for writing.)", resolvedPath));
+        throw FileStorageException(std::format(R"(Cannot open report file "{}" for writing.)", tempPath));
     }
 
     reportFile << "============================================================\n"
@@ -384,6 +481,13 @@ std::string FileStorageService::exportReport(const Faculty& faculty, std::string
     if (reportFile.fail() || reportFile.bad()) {
         throw FileStorageException(std::format(R"(Write error occurred while generating report "{}".)", resolvedPath));
     }
+    reportFile.close();
+    if (reportFile.fail()) {
+        throw FileStorageException(std::format(R"(Failed to finalize report file "{}" after writing.)", tempPath));
+    }
+
+    commitTempFile(tempPath, resolvedPath);
+    guard.markCommitted();
 
     return resolvedPath;
 }
